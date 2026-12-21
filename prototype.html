@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StudyDay · Interactive wireframe</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#ececec;color:#262626;font-family:Inter,Arial,sans-serif}
+header{background:#fff;border-bottom:1px solid #c5c5c5;padding:18px 28px}
+.brand{font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#555}
+h1{font-size:25px;margin:4px 0 0}
+main{max-width:1060px;margin:0 auto;padding:28px;display:grid;grid-template-columns:minmax(280px,390px) minmax(230px,1fr);gap:42px;align-items:start}
+.phone{border:1px solid #aaa;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 8px 24px #00000012}
+#screen svg{width:100%;height:auto;display:block}
+#screen svg text{pointer-events:none;user-select:none}
+.hit{cursor:pointer;outline:none}
+.hit:hover,.hit:focus-visible{fill:#777;fill-opacity:.13;stroke:#666;stroke-width:1}
+aside{padding-top:12px}
+aside h2{font-size:23px;margin:8px 0 12px}
+aside p,aside li{font-size:16px;line-height:1.55;color:#484848}
+aside ol{padding-left:22px}
+button{font:inherit;cursor:pointer}
+.controls{display:flex;gap:9px;flex-wrap:wrap;margin:22px 0}
+.controls button,dialog button{border:1px solid #999;background:#fff;padding:10px 14px;border-radius:6px;color:#222}
+.controls button:hover,dialog button:hover{background:#eee}
+.note{border-top:1px solid #b7b7b7;margin-top:25px;padding-top:12px;font-size:14px}
+dialog{width:min(360px,calc(100vw - 32px));border:1px solid #888;border-radius:10px;padding:22px;color:#262626}
+dialog::backdrop{background:#0006}
+dialog h2{font-size:21px;margin:0 0 16px}
+dialog input,dialog select{width:100%;font:inherit;padding:11px;border:1px solid #999;border-radius:5px}
+dialog .controls{justify-content:flex-end;margin:18px 0 0}
+#toast{min-height:26px;font-size:14px;color:#383838}
+#toast button{border:0;background:transparent;text-decoration:underline;font-weight:bold}
+@media(max-width:680px){header{padding:13px 18px}main{display:flex;flex-direction:column;gap:15px;padding:14px;align-items:center}.phone{width:min(390px,100%)}aside{width:min(390px,100%);padding-top:0}aside h2{font-size:20px}}
+</style>
+</head>
+<body>
+<header><div class="brand">StudyDay · Design exploration</div><h1>Interactive wireframe</h1></header>
+<main>
+  <div class="phone"><div id="screen" aria-label="Mobile application screen"></div></div>
+  <aside>
+    <div class="brand">Current screen</div>
+    <h2 id="screen-title">Today</h2>
+    <p id="screen-help"></p>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <div class="controls">
+      <button id="reset" type="button">Reset walkthrough</button>
+      <button id="empty" type="button">Try empty state</button>
+    </div>
+    <h2>Suggested walkthrough</h2>
+    <ol>
+      <li>Open Add task and enter a title and subject.</li>
+      <li>Choose a due date, then save the task.</li>
+      <li>Open a task to edit it or mark it complete.</li>
+      <li>Use Tasks to switch between open and done assignments.</li>
+    </ol>
+    <p class="note">This local prototype uses sample data and resets when you reload. The example date is 20 October 2026. Tap a field to enter a value.</p>
+  </aside>
+</main>
+<dialog id="entry">
+  <form id="entry-form">
+    <h2 id="entry-title"></h2>
+    <div id="entry-input"></div>
+    <div class="controls"><button type="button" id="cancel-entry">Cancel</button><button type="submit">Apply</button></div>
+  </form>
+</dialog>
+<script>
+// Shared low-fidelity screen definitions for SVG, Figma and the local prototype.
+(function (root, factory) {
+  const api = factory()
+  if (typeof module !== 'undefined' && module.exports) module.exports = api
+  else root.StudyDay = api
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  const C = { ink: '#262626', muted: '#555555', line: '#a5a5a5', soft: '#f1f1f1', pale: '#fafafa', white: '#ffffff', dark: '#383838', shade: '#d0d0d0' }
+  const TODAY = '2026-10-20'
+  const subjects = ['English', 'Math', 'History', 'Science', 'Other']
+  const seed = [
+    { id: 'read', title: 'Read chapter 4', subject: 'English', date: TODAY, minutes: 25, done: false },
+    { id: 'math', title: 'Math problem set', subject: 'Math', date: TODAY, minutes: 40, done: false },
+    { id: 'history', title: 'History notes', subject: 'History', date: '2026-10-21', minutes: 20, done: false }
+  ]
+  const example = { id: 'bio', title: 'Biology worksheet', subject: 'Science', date: TODAY, minutes: 30, done: false }
+  const clone = value => JSON.parse(JSON.stringify(value))
+  const dateObj = value => new Date(value + 'T12:00:00Z')
+  const iso = d => d.toISOString().slice(0, 10)
+  const dateLabel = (value, options) => dateObj(value).toLocaleDateString('en-GB', { timeZone: 'UTC', ...options })
+  function dueLabel(value) {
+    if (value === TODAY) return 'Today'
+    if (value === '2026-10-21') return 'Tomorrow'
+    return dateLabel(value, { day: 'numeric', month: 'short' })
+  }
+  function monthShift(month, amount) {
+    const d = dateObj(month + '-01')
+    d.setUTCMonth(d.getUTCMonth() + amount)
+    return iso(d).slice(0, 7)
+  }
+  function textWidth(value, size) {
+    return Array.from(String(value)).reduce((sum,c)=>sum+size*(/[MW@%]/.test(c)?0.92:/[ilI.,' :!|]/.test(c)?0.31:/[A-Z0-9]/.test(c)?0.67:0.56),0)
+  }
+  function fitLabel(value, width, size) {
+    let s=String(value||'')
+    if(textWidth(s,size)<=width) return s
+    while(s.length && textWidth(s+'…',size)>width) s=s.slice(0,-1)
+    return s+'…'
+  }
+  function wrapLabel(value, width, size) {
+    const lines=[]
+    let line=''
+    for(const word of String(value).split(/\s+/)) {
+      if(line && textWidth(line+' '+word,size)>width) {lines.push(line);line=''}
+      let part=word
+      while(textWidth(part,size)>width && part.length>1) {
+        let n=1
+        while(n<part.length && textWidth(part.slice(0,n+1),size)<=width) n++
+        lines.push(part.slice(0,n));part=part.slice(n)
+      }
+      line=line?line+' '+part:part
+    }
+    if(line) lines.push(line)
+    return lines
+  }
+  function buildScreen(kind, state) {
+    const shapes = [], hits = []
+    let group = 'Screen'
+    function setGroup(value) { group = value }
+    function rect(x, y, w, h, fill = 'none', stroke = 'none', radius = 0, sw = 1, opacity = 1) {
+      shapes.push({ type: 'rect', x, y, w, h, fill, stroke, radius, sw, opacity, group })
+    }
+    function circle(x, y, r, fill = 'none', stroke = 'none', sw = 1) {
+      shapes.push({ type: 'circle', x, y, r, fill, stroke, sw, group })
+    }
+    function path(points, stroke = C.ink, sw = 1.7) {
+      shapes.push({ type: 'path', points, stroke, sw, group })
+    }
+    function text(x, y, value, size = 15, width = 340, weight = 'regular', fill = C.ink, align = 'left') {
+      shapes.push({ type: 'text', x, y, value: String(value), size, width, weight, fill, align, group })
+    }
+    function hit(x, y, w, h, action, value, label) {
+      hits.push({ x, y, w, h, action, value: value == null ? '' : String(value), label })
+    }
+    function icon(name, x, y, size = 20, color = C.ink) {
+      const s = size / 20
+      const p = pts => path(pts.map(([a,b]) => [x+a*s,y+b*s]), color, 1.7)
+      if (name === 'plus') { p([[10,3],[10,17]]); p([[3,10],[17,10]]) }
+      if (name === 'back') { p([[17,10],[3,10],[9,4]]); p([[3,10],[9,16]]) }
+      if (name === 'right') p([[7,4],[13,10],[7,16]])
+      if (name === 'left') p([[13,4],[7,10],[13,16]])
+      if (name === 'check') p([[3,10],[8,15],[17,5]])
+      if (name === 'calendar') {
+        rect(x+2*s,y+4*s,16*s,14*s,'none',color,2*s,1.5)
+        p([[2,8],[18,8]]); p([[6,2],[6,6]]); p([[14,2],[14,6]])
+      }
+      if (name === 'list') {
+        for (const yy of [5,10,15]) { p([[3,yy],[5,yy]]); p([[8,yy],[17,yy]]) }
+      }
+      if (name === 'close') { p([[4,4],[16,16]]); p([[16,4],[4,16]]) }
+    }
+    function status() {
+      setGroup('System status')
+      text(24,12,'9:41',14,55,'bold')
+      for (let i=0;i<4;i++) rect(302+i*4,24-i*2,2.5,3+i*2,C.ink)
+      path([[322,18],[327,15],[332,18]],C.ink,1.4)
+      path([[324,21],[327,19],[330,21]],C.ink,1.4)
+      circle(327,23,1,C.ink)
+      rect(340,15,23,11,'none',C.ink,2,1.4)
+      rect(343,18,16,5,C.ink); rect(364,18,2,5,C.ink)
+    }
+    function button(x,y,w,h,label,primary,action,value) {
+      rect(x,y,w,h,primary ? C.dark : C.white,primary ? C.dark : C.line,6,1.3)
+      text(x+8,y+(h-20)/2,label,16,w-16,'bold',primary ? C.white : C.ink,'center')
+      if (action) hit(x,y,w,h,action,value,label)
+    }
+    function back(label = 'Back') {
+      setGroup('Back navigation')
+      icon('back',24,54,20)
+      text(52,51,label,16,120,'bold')
+      hit(16,43,108,42,'back','',label)
+    }
+    function addButton() {
+      rect(251,63,115,44,C.white,C.line,6,1.3)
+      icon('plus',262,75,18)
+      text(286,74,'Add task',15,74,'bold')
+      hit(251,63,115,44,'add','','Add task')
+    }
+    function nav(active) {
+      setGroup('Bottom navigation')
+      rect(0,762,390,82,C.white)
+      rect(0,762,390,1,C.line)
+      for (const [index, label, ico] of [[0,'Today','calendar'],[1,'Tasks','list']]) {
+        const x = index*195
+        if (label === active) rect(x+65,768,65,3,C.dark, 'none',2)
+        icon(ico,x+87,777,21)
+        text(x+12,802,label,14,171,label===active?'bold':'regular',C.ink,'center')
+        hit(x,763,195,77,'nav',label.toLowerCase(),label)
+      }
+    }
+    function taskRow(task, y) {
+      setGroup('Task · ' + task.title)
+      rect(24,y,342,73,C.white,C.line,6,1.2)
+      rect(37,y+23,24,24,C.white,C.line,4,1.4)
+      if (task.done) icon('check',39,y+25,20)
+      text(72,y+11,fitLabel(task.title,253,16),16,258,'bold')
+      text(72,y+37,task.subject + ' · ' + dueLabel(task.date),13,252,'regular',C.muted)
+      icon('right',341,y+27,16,C.muted)
+      hit(24,y,342,73,'open',task.id,'Open ' + task.title)
+      hit(24,y,46,73,'toggle',task.id,(task.done?'Reopen ':'Complete ') + task.title)
+    }
+    function section(title, y, count) {
+      setGroup('Section · ' + title)
+      text(24,y,title,19,260,'bold')
+      if (count != null) text(300,y+2,String(count),14,66,'regular',C.muted,'right')
+    }
+    function today() {
+      setGroup('Today header')
+      text(24,63,'Today',30,210,'bold')
+      addButton()
+      text(24,111,'Tuesday, 20 October',15,330,'regular',C.muted)
+      const due = state.tasks.filter(t=>t.date===TODAY)
+      const open = due.filter(t=>!t.done)
+      const complete = due.length-open.length
+      if (due.length) {
+        setGroup('Daily progress')
+        rect(24,151,342,86,C.soft,C.line,6,1)
+        text(38,162,'Daily progress',16,190,'bold')
+        text(221,163,complete+' of '+due.length+' done',14,131,'regular',C.muted,'right')
+        rect(38,202,314,8,C.shade,'none',4)
+        if (complete) rect(38,202,314*complete/due.length,8,C.dark,'none',4)
+        section('Due today',259,open.length)
+        open.slice(0,3).forEach((t,i)=>taskRow(t,296+i*83))
+        let nextY = 296+Math.min(open.length,3)*83+17
+        const upcoming = state.tasks.filter(t=>!t.done && t.date>TODAY).sort((a,b)=>a.date.localeCompare(b.date))
+        if(open.length>3) {
+          setGroup('More due today')
+          button(24,nextY,342,44,'View all tasks',false,'nav','tasks')
+          nextY+=54
+        }
+        if (upcoming.length && nextY+100<753) {
+          section('Coming up',nextY,upcoming.length)
+          taskRow(upcoming[0],nextY+34)
+        }
+      } else {
+        setGroup('Empty Today')
+        rect(168,278,54,54,C.soft,C.line,7)
+        icon('calendar',181,291,28)
+        text(24,356,'Nothing due today',22,342,'bold',C.ink,'center')
+        text(36,393,'Add a task to start your plan.',15,318,'regular',C.muted,'center')
+        button(103,437,184,48,'Add task',true,'add')
+        const later=state.tasks.filter(t=>!t.done && t.date>TODAY).sort((a,b)=>a.date.localeCompare(b.date))
+        if(later.length) { section('Coming up',526,later.length); taskRow(later[0],560) }
+      }
+      nav('Today')
+    }
+    function field(y,label,value,placeholder,action,required) {
+      setGroup('Field · ' + label)
+      text(24,y,label+(required?' *':''),15,342,'bold')
+      rect(24,y+24,342,52,C.white,C.line,5,1.2)
+      text(37,y+39,fitLabel(value||placeholder,278,16),16,286,'regular',value?C.ink:C.muted)
+      if (action==='field' && label==='Subject') icon('right',337,y+41,16,C.muted)
+      if (action==='date') icon('calendar',336,y+40,18,C.muted)
+      hit(24,y+24,342,52,action,label.toLowerCase().split(' ')[0],'Set '+label.toLowerCase())
+    }
+    function form() {
+      back()
+      setGroup('Form header')
+      text(24,87,state.mode==='edit'?'Edit task':'Add task',29,342,'bold')
+      text(24,128,state.mode==='edit'?'Update the assignment details.':'Add an assignment to your plan.',15,342,'regular',C.muted)
+      const d=state.draft||{}
+      field(177,'Title',d.title,'e.g. Biology worksheet','field',true)
+      field(270,'Subject',d.subject,'Choose subject','field',true)
+      field(363,'Due date',d.date?dateLabel(d.date,{day:'numeric',month:'short',year:'numeric'}):'','Choose date','date',true)
+      field(456,'Estimated time',d.minutes?d.minutes+' min':'','e.g. 30 min','field',false)
+      const valid=Boolean(d.title && d.subject && d.date)
+      setGroup('Form actions')
+      if (valid) button(24,681,342,52,state.mode==='edit'?'Save changes':'Save task',true,'save')
+      else {
+        rect(24,681,342,52,C.shade,C.shade,6)
+        text(32,697,state.mode==='edit'?'Save changes':'Save task',16,326,'bold',C.muted,'center')
+      }
+      text(24,747,'* Required fields',13,342,'regular',C.muted,'center')
+    }
+    function datePicker() {
+      form()
+      hits.length=0
+      setGroup('Date picker sheet')
+      rect(0,0,390,844,C.shade,'none',0,1,0.72)
+      rect(0,263,390,581,C.white,C.line,12,1)
+      text(24,288,'Choose due date',23,292,'bold')
+      icon('close',337,291,22)
+      hit(326,280,44,44,'dateCancel','','Cancel date selection')
+      const month=state.month||'2026-10'
+      text(60,344,dateLabel(month+'-01',{month:'long',year:'numeric'}),17,270,'bold',C.ink,'center')
+      icon('left',29,345,18); icon('right',343,345,18)
+      hit(20,332,40,42,'month',-1,'Previous month')
+      hit(332,332,40,42,'month',1,'Next month')
+      const days=['M','T','W','T','F','S','S']
+      days.forEach((d,i)=>text(24+i*49,391,d,13,45,'bold',C.muted,'center'))
+      const first=dateObj(month+'-01')
+      const offset=(first.getUTCDay()+6)%7
+      const last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate()
+      for(let day=1;day<=last;day++) {
+        const index=offset+day-1, x=24+(index%7)*49, y=421+Math.floor(index/7)*46
+        const value=month+'-'+String(day).padStart(2,'0')
+        const selected=value===state.selectedDate
+        if(selected) circle(x+22,y+20,18,C.dark)
+        text(x,y+10,String(day),15,44,selected?'bold':'regular',selected?C.white:C.ink,'center')
+        hit(x,y,44,42,'chooseDate',value,'Select '+dateLabel(value,{day:'numeric',month:'long',year:'numeric'}))
+      }
+      button(24,758,342,50,'Confirm date',true,'confirmDate')
+    }
+    function tasks() {
+      setGroup('Tasks header')
+      text(24,63,'Tasks',30,210,'bold')
+      addButton()
+      text(24,111,'Browse your assignments',15,330,'regular',C.muted)
+      setGroup('Task status tabs')
+      rect(24,153,342,46,C.soft,C.line,6)
+      const tab=state.tab||'open'
+      rect(tab==='open'?26:196,155,168,42,C.white,C.line,5)
+      text(28,166,'Open',15,164,tab==='open'?'bold':'regular',C.ink,'center')
+      text(198,166,'Done',15,164,tab==='done'?'bold':'regular',C.ink,'center')
+      hit(24,153,171,46,'tab','open','Open tasks')
+      hit(195,153,171,46,'tab','done','Done tasks')
+      const all=state.tasks.filter(t=>Boolean(t.done)===(tab==='done')).sort((a,b)=>a.date.localeCompare(b.date))
+      const paged=all.length>4
+      const pageCount=paged?Math.ceil(all.length/3):1
+      const page=Math.min(Math.max(state.page||0,0),pageCount-1)
+      const items=paged?all.slice(page*3,page*3+3):all
+      if (!items.length) {
+        text(24,260,tab==='done'?'No completed tasks yet':'No open tasks',20,342,'bold',C.ink,'center')
+        text(24,294,tab==='done'?'Completed tasks appear here.':'Add a task to get started.',15,342,'regular',C.muted,'center')
+      } else {
+        let y=230
+        const groups=[
+          ['Overdue',items.filter(t=>t.date<TODAY)],
+          ['Today',items.filter(t=>t.date===TODAY)],
+          ['Upcoming',items.filter(t=>t.date>TODAY)]
+        ]
+        for(const [label, list] of groups) {
+          if(!list.length || y+105>754) continue
+          section(label,y,list.length)
+          y+=34
+          for(const t of list) {
+            if(y+73>754) break
+            taskRow(t,y); y+=83
+          }
+          y+=14
+        }
+      }
+      if(paged) {
+        setGroup('Task pages')
+        if(page>0) button(24,710,82,40,'Prev',false,'page',page-1)
+        text(115,719,(page+1)+' of '+pageCount,14,160,'regular',C.muted,'center')
+        if(page<pageCount-1) button(284,710,82,40,'Next',false,'page',page+1)
+      }
+      nav('Tasks')
+    }
+    function detail() {
+      const task=state.tasks.find(t=>t.id===state.selectedId)||state.tasks[0]
+      if(!task) return
+      back()
+      setGroup('Task details header')
+      text(24,87,'Task details',29,342,'bold')
+      rect(24,151,task.done?74:61,30,C.soft,C.line,5)
+      text(30,157,task.done?'Done':'Open',14,task.done?62:49,'bold',C.ink,'center')
+      const titleSize=textWidth(task.title,26)<=330?26:22
+      const titleLines=wrapLabel(task.title,330,titleSize)
+      titleLines.forEach((line,i)=>text(24,201+i*26,line,titleSize,342,'bold'))
+      const divider=Math.max(248,201+titleLines.length*26+15)
+      rect(24,divider,342,1,C.line)
+      const rows=[['Subject',task.subject],['Due date',dateLabel(task.date,{weekday:'short',day:'numeric',month:'short'})],['Estimated time',task.minutes?task.minutes+' min':'Not set']]
+      rows.forEach(([label,value],i)=>{
+        setGroup('Detail · '+label)
+        const y=divider+24+i*82
+        text(24,y,label,14,342,'regular',C.muted)
+        text(24,y+24,value,18,342,'bold')
+        rect(24,y+65,342,1,C.line)
+      })
+      setGroup('Detail actions')
+      button(24,625,342,48,'Edit task',false,'edit',task.id)
+      button(24,689,342,52,task.done?'Undo completion':'Mark complete',true,'toggle',task.id)
+    }
+    rect(0,0,390,844,C.white)
+    status()
+    if(kind==='today') today()
+    else if(kind==='form') form()
+    else if(kind==='date') datePicker()
+    else if(kind==='tasks') tasks()
+    else if(kind==='detail') detail()
+    return { width:390, height:844, shapes, hits }
+  }
+  function escapeXml(value) {
+    return String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+  }
+  function svgBody(scene, interactive=false) {
+    const e=escapeXml
+    let result=''
+    for(const s of scene.shapes) {
+      if(s.type==='rect') result+='<rect x="'+s.x+'" y="'+s.y+'" width="'+s.w+'" height="'+s.h+'" rx="'+s.radius+'" fill="'+s.fill+'" stroke="'+s.stroke+'" stroke-width="'+s.sw+'" opacity="'+(s.opacity==null?1:s.opacity)+'"/>'
+      if(s.type==='circle') result+='<circle cx="'+s.x+'" cy="'+s.y+'" r="'+s.r+'" fill="'+s.fill+'" stroke="'+s.stroke+'" stroke-width="'+s.sw+'"/>'
+      if(s.type==='path') result+='<polyline points="'+s.points.map(p=>p.join(',')).join(' ')+'" fill="none" stroke="'+s.stroke+'" stroke-width="'+s.sw+'" stroke-linecap="round" stroke-linejoin="round"/>'
+      if(s.type==='text') {
+        const x=s.x+(s.align==='center'?s.width/2:s.align==='right'?s.width:0)
+        const anchor=s.align==='center'?'middle':s.align==='right'?'end':'start'
+        result+='<text x="'+x+'" y="'+(s.y+s.size*0.98)+'" font-family="Inter, Arial, sans-serif" font-size="'+s.size+'" font-weight="'+(s.weight==='bold'?'600':'400')+'" fill="'+s.fill+'" text-anchor="'+anchor+'">'+e(s.value)+'</text>'
+      }
+    }
+    if(interactive) scene.hits.forEach((h,i)=>{
+      result+='<rect class="hit" x="'+h.x+'" y="'+h.y+'" width="'+h.w+'" height="'+h.h+'" fill="transparent" tabindex="0" role="button" aria-label="'+e(h.label)+'" data-hit="'+i+'"/>'
+    })
+    return result
+  }
+  function svg(scene, interactive=false) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="390" height="844" viewBox="0 0 390 844">'+svgBody(scene,interactive)+'</svg>'
+  }
+  function fixedScreens() {
+    const base=clone(seed), saved=[...clone(seed),clone(example)]
+    const completed=clone(saved); completed.find(t=>t.id==='read').done=true
+    const draft={title:example.title,subject:example.subject,date:'',minutes:30}
+    const ready={...draft,date:TODAY}
+    const common={tasks:base,tab:'open',mode:'new',draft:{},selectedId:'read',month:'2026-10',selectedDate:TODAY}
+    function screen(id,name,kind,overrides={}) {
+      const state={...clone(common),...clone(overrides)}
+      return {id,name,kind,state,scene:buildScreen(kind,state)}
+    }
+    return [
+      screen('01','Today · start','today'),
+      screen('02','Add task · empty','form'),
+      screen('03','Add task · entered','form',{draft}),
+      screen('04','Choose due date','date',{draft}),
+      screen('05','Add task · ready','form',{draft:ready}),
+      screen('06','Today · task saved','today',{tasks:saved}),
+      screen('07','Task details · Read','detail',{tasks:saved}),
+      screen('08','Tasks · open','tasks',{tasks:saved}),
+      screen('09','Task details · completed','detail',{tasks:completed}),
+      screen('10','Tasks · done','tasks',{tasks:completed,tab:'done'}),
+      screen('11','Today · empty','today',{tasks:[]}),
+      screen('12','Edit task · Read','form',{mode:'edit',draft:base[0]}),
+      screen('13','Today · after completion','today',{tasks:completed}),
+      screen('14','Tasks · initial','tasks'),
+      screen('15','Tasks · open after completion','tasks',{tasks:completed}),
+      screen('16','Edit task · completed','form',{mode:'edit',draft:completed[0]}),
+      screen('17','Tasks · empty','tasks',{tasks:[]})
+    ]
+  }
+  function fixedTarget(screenId, action, value) {
+    const routes={
+      '01':{add:'02',nav:value==='tasks'?'14':'01',open:'07'},
+      '02':{back:'01',field:'03'},
+      '03':{back:'02',field:'03',date:'04'},
+      '04':{dateCancel:'03',confirmDate:'05',chooseDate:value===TODAY?'04':''},
+      '05':{back:'03',date:'04',field:'05',save:'06'},
+      '06':{add:'02',nav:value==='tasks'?'08':'06',open:'07',toggle:'13'},
+      '07':{back:'06',edit:'12',toggle:'09'},
+      '08':{add:'02',nav:value==='today'?'06':'08',tab:value==='done'?'10':'08',open:'07',toggle:'15'},
+      '09':{back:'13',edit:'16',toggle:'07'},
+      '10':{add:'02',nav:value==='today'?'13':'15',tab:value==='open'?'15':'10',open:'09',toggle:'08'},
+      '11':{add:'02',nav:value==='tasks'?'17':'11'},
+      '12':{back:'07',field:'12',save:'07'},
+      '13':{add:'02',nav:value==='tasks'?'15':'13',open:'07',toggle:'09'},
+      '14':{add:'02',nav:value==='today'?'01':'14',tab:value==='done'?'10':'14',open:'07'},
+      '15':{add:'02',nav:value==='today'?'13':'15',tab:value==='done'?'10':'15'},
+      '16':{back:'09',field:'16',save:'09'},
+      '17':{add:'02',nav:value==='today'?'11':'17'}
+    }
+    if((action==='open'||action==='toggle') && value!=='read') return ''
+    const target=(routes[screenId]||{})[action]||''
+    return target===screenId?'':target
+  }
+  return { C,TODAY,subjects,seed,example,clone,iso,dateObj,dateLabel,monthShift,buildScreen,svgBody,svg,fixedScreens,fixedTarget }
+})
+
+</script>
+<script>
+const S=StudyDay
+const screen=document.querySelector('#screen')
+const dialog=document.querySelector('#entry')
+let state, stack=[], scene, editingField='', undoAction=null
+function reset(empty=false) {
+  state={kind:'today',tasks:empty?[]:S.clone(S.seed),tab:'open',mode:'new',draft:{},selectedId:'read',month:'2026-10',selectedDate:S.TODAY}
+  stack=[]; undoAction=null; document.querySelector('#toast').textContent=''; render()
+}
+function render() {
+  scene=S.buildScreen(state.kind,state)
+  screen.innerHTML=S.svg(scene,true)
+  const labels={today:['Today','Review assignments due today and preview what is coming up.'],tasks:['Tasks','Switch between open and completed assignments.'],form:[state.mode==='edit'?'Edit task':'Add task','Tap each field to enter assignment details. A title, subject and due date are required.'],date:['Choose due date','Select a day and confirm the date. Use the arrows to change month.'],detail:['Task details','Review the assignment, edit its details or change its completion status.']}
+  const [title,help]=labels[state.kind]
+  document.querySelector('#screen-title').textContent=title
+  document.querySelector('#screen-help').textContent=help
+}
+function push(kind) { stack.push(state.kind); state.kind=kind }
+function pop() { state.kind=stack.pop()||'today' }
+function toast(message,undo) {
+  const el=document.querySelector('#toast')
+  el.textContent=message
+  undoAction=undo||null
+  if(undo) {
+    const b=document.createElement('button'); b.type='button'; b.textContent='Undo'
+    b.addEventListener('click',()=>{ const fn=undoAction; undoAction=null; if(fn)fn(); el.textContent='Undone.'; render() })
+    el.append(' ',b)
+  }
+}
+function openField(field) {
+  editingField=field
+  const names={title:'Task title',subject:'Subject',estimated:'Estimated time in minutes'}
+  document.querySelector('#entry-title').textContent=names[field]
+  const area=document.querySelector('#entry-input')
+  area.replaceChildren()
+  let input
+  if(field==='subject') {
+    input=document.createElement('select')
+    const blank=document.createElement('option'); blank.value=''; blank.textContent='Choose subject'; input.append(blank)
+    for(const subject of S.subjects) { const opt=document.createElement('option'); opt.value=subject; opt.textContent=subject; input.append(opt) }
+    input.value=state.draft.subject||''; input.required=true
+  } else {
+    input=document.createElement('input')
+    input.type=field==='estimated'?'number':'text'
+    input.value=field==='estimated'?(state.draft.minutes||''):(state.draft.title||'')
+    if(field==='estimated') {input.min=1;input.max=600;input.placeholder='Optional'}
+    else {input.maxLength=60;input.required=true;input.placeholder='e.g. Biology worksheet'}
+  }
+  input.id='field-value'; input.setAttribute('aria-label',names[field]); area.append(input)
+  dialog.showModal(); input.focus()
+}
+document.querySelector('#entry-form').addEventListener('submit',event=>{
+  event.preventDefault()
+  const value=document.querySelector('#field-value').value.trim()
+  if(editingField==='title' && !value) return
+  if(editingField==='estimated') state.draft.minutes=value?Number(value):null
+  else state.draft[editingField]=value
+  dialog.close(); render()
+})
+document.querySelector('#cancel-entry').addEventListener('click',()=>dialog.close())
+function act(h) {
+  const {action,value}=h
+  if(action==='nav') { state.kind=value; state.tab='open'; state.page=0; stack=[] }
+  else if(action==='add') { state.mode='new';state.draft={};push('form') }
+  else if(action==='back') pop()
+  else if(action==='field') {openField(value);return}
+  else if(action==='date') {
+    state.selectedDate=state.draft.date||S.TODAY; state.month=state.selectedDate.slice(0,7); push('date')
+  }
+  else if(action==='dateCancel') pop()
+  else if(action==='month') state.month=S.monthShift(state.month,Number(value))
+  else if(action==='chooseDate') state.selectedDate=value
+  else if(action==='confirmDate') {state.draft.date=state.selectedDate;pop()}
+  else if(action==='save') {
+    if(!state.draft.title || !state.draft.subject || !state.draft.date) return
+    if(state.mode==='edit') {
+      const task=state.tasks.find(t=>t.id===state.selectedId)
+      if(task) Object.assign(task,state.draft)
+    } else state.tasks.push({...state.draft,id:'task-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),done:false})
+    pop();toast(state.mode==='edit'?'Changes saved.':'Task saved.')
+  }
+  else if(action==='open') {state.selectedId=value;push('detail')}
+  else if(action==='edit') {
+    const task=state.tasks.find(t=>t.id===value)
+    if(!task) return
+    state.selectedId=value;state.mode='edit';state.draft=S.clone(task);push('form')
+  }
+  else if(action==='tab') {state.tab=value;state.page=0}
+  else if(action==='page') state.page=Number(value)
+  else if(action==='toggle') {
+    const task=state.tasks.find(t=>t.id===value)
+    if(!task) return
+    const previous=task.done;task.done=!task.done
+    toast(task.done?'Task marked complete.':'Task reopened.',()=>{task.done=previous})
+  }
+  render()
+}
+screen.addEventListener('click',event=>{
+  const target=event.target.closest('[data-hit]')
+  if(target) act(scene.hits[Number(target.dataset.hit)])
+})
+screen.addEventListener('keydown',event=>{
+  const target=event.target.closest('[data-hit]')
+  if(target && (event.key==='Enter'||event.key===' ')) {event.preventDefault();act(scene.hits[Number(target.dataset.hit)])}
+})
+document.querySelector('#reset').addEventListener('click',()=>reset())
+document.querySelector('#empty').addEventListener('click',()=>reset(true))
+reset()
+</script>
+</body>
+</html>
